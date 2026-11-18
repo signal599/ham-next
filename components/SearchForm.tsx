@@ -11,14 +11,23 @@ type InputType = TextInputType | "address";
 interface Props {
   initialQuery: SearchQuery | null;
   onSearch: (query: SearchQuery) => void;
+  // Whether to offer the street address search, which is the one search type
+  // with a per-request cost (Google Places Autocomplete). Set from the
+  // ENABLE_ADDRESS_SEARCH environment variable on the server and passed down
+  // — see lib/features.ts.
+  enableAddressSearch?: boolean;
 }
 
 const INPUT_TYPES: { value: InputType; label: string }[] = [
   { value: "callsign", label: "Callsign" },
   { value: "gridsquare", label: "Gridsquare" },
   { value: "zipcode", label: "Zip code" },
-  { value: "address", label: "Street address" },
 ];
+
+const ADDRESS_INPUT_TYPE: { value: InputType; label: string } = {
+  value: "address",
+  label: "Street address",
+};
 
 // Names the text input for screen readers, and doubles as its placeholder. A
 // placeholder alone is not a label: it disappears once the user types.
@@ -28,9 +37,17 @@ const INPUT_LABELS: Record<TextInputType, string> = {
   zipcode: "Enter a five digit zip code",
 };
 
-function initialInputType(query: SearchQuery | null): InputType {
+function initialInputType(
+  query: SearchQuery | null,
+  enableAddressSearch: boolean,
+): InputType {
   if (!query) return "callsign";
-  if (query.type === "point") return "address";
+  // A /map/point/... URL still centers the map with address search turned off.
+  // There is just no address input to select, so the form falls back to the
+  // default rather than showing a search type that isn't offered.
+  if (query.type === "point") {
+    return enableAddressSearch ? "address" : "callsign";
+  }
   return query.type;
 }
 
@@ -57,9 +74,17 @@ function initialInputValues(
   return values;
 }
 
-export default function SearchForm({ initialQuery, onSearch }: Props) {
+export default function SearchForm({
+  initialQuery,
+  onSearch,
+  enableAddressSearch = false,
+}: Props) {
+  const inputTypes = enableAddressSearch
+    ? [...INPUT_TYPES, ADDRESS_INPUT_TYPE]
+    : INPUT_TYPES;
+
   const [inputType, setInputType] = useState<InputType>(
-    initialInputType(initialQuery),
+    initialInputType(initialQuery, enableAddressSearch),
   );
   const [inputValues, setInputValues] = useState(
     initialInputValues(initialQuery),
@@ -162,7 +187,7 @@ export default function SearchForm({ initialQuery, onSearch }: Props) {
           Search by
         </legend>
         <div className="flex flex-wrap gap-x-4 gap-y-1">
-          {INPUT_TYPES.map(({ value, label }) => (
+          {inputTypes.map(({ value, label }) => (
             <label
               key={value}
               className="flex items-center gap-1.5 py-2 cursor-pointer text-sm"
@@ -212,7 +237,7 @@ export default function SearchForm({ initialQuery, onSearch }: Props) {
       )}
 
       {/* Address autocomplete input */}
-      {inputType === "address" && (
+      {inputType === "address" && enableAddressSearch && (
         <AddressAutocomplete
           onPlaceSelect={(lat, lng) => onSearch({ type: "point", lat, lng })}
         />

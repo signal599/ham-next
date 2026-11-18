@@ -4,6 +4,7 @@ import PageLayout from "@/components/page-layout";
 import { cookies } from "next/headers";
 import { verifySessionToken, COOKIE_NAME } from "@/lib/auth";
 import Link from "next/link";
+import { isAddressSearchEnabled } from "@/lib/features";
 
 interface Props {
   params: { slug?: string[] };
@@ -12,6 +13,7 @@ interface Props {
 export default async function MapSlugPage({ params }: Props) {
   const { slug } = await params;
   const query = parseSlug(slug);
+  const addressSearch = isAddressSearchEnabled();
 
   let isAuthenticated = false;
   try {
@@ -39,8 +41,9 @@ export default async function MapSlugPage({ params }: Props) {
           </p>
           <ul>
             <li>
-              Select the type of input (callsign, gridsquare, zip code or street
-              address).
+              {addressSearch
+                ? "Select the type of input (callsign, gridsquare, zip code or street address)."
+                : "Select the type of input (callsign, gridsquare or zip code)."}
             </li>
             <li>Enter an appropriate search value.</li>
             <li>Press Enter or hit the Go button.</li>
@@ -67,7 +70,11 @@ export default async function MapSlugPage({ params }: Props) {
         </div>
       </details>
 
-      <MapPage initialQuery={query} showExportLink={isAuthenticated} />
+      <MapPage
+        initialQuery={query}
+        showExportLink={isAuthenticated}
+        enableAddressSearch={addressSearch}
+      />
     </PageLayout>
   );
 }

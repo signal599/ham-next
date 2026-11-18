@@ -34,6 +34,9 @@ const MAP_BOX = "w-full h-[70svh] min-h-64 max-h-[600px] rounded-lg overflow-hid
 interface Props {
   initialQuery: SearchQuery | null;
   showExportLink?: boolean;
+  // Read from the environment on the server and passed down, since the search
+  // form runs in the browser and the flag is not in the client bundle.
+  enableAddressSearch?: boolean;
 }
 
 // Set when a map has been asked for, so it is brought into view once the
@@ -42,7 +45,11 @@ interface Props {
 // to a new slug, which remounts MapPage and would reset it.
 let pendingScrollToMap = false;
 
-export default function MapPage({ initialQuery, showExportLink }: Props) {
+export default function MapPage({
+  initialQuery,
+  showExportLink,
+  enableAddressSearch = false,
+}: Props) {
   const router = useRouter();
   const [query, setQuery] = useState<SearchQuery | null>(initialQuery);
   const [center, setCenter] = useState<{ lat: number; lng: number } | null>(
@@ -146,7 +153,11 @@ export default function MapPage({ initialQuery, showExportLink }: Props) {
   return (
     <div className="not-prose flex flex-col gap-6">
       <div className="flex flex-col gap-4 p-4 bg-white rounded-lg border border-gray-300 w-full max-w-md">
-        <SearchForm initialQuery={initialQuery} onSearch={handleSearch} />
+        <SearchForm
+          initialQuery={initialQuery}
+          onSearch={handleSearch}
+          enableAddressSearch={enableAddressSearch}
+        />
 
         {/* justify-between rather than a fixed gap, so the spinner sits at the
             form's right edge — directly under the Go button that started it. */}
