@@ -48,7 +48,7 @@ export default async function MapSlugPage({ params }: Props) {
             <li>Enter an appropriate search value.</li>
             <li>Press Enter or hit the Go button.</li>
             <li>
-              Or use “Near me” to centre the map on where you are, if your
+              Or use “Near me” to center the map on where you are, if your
               browser is willing to share that.
             </li>
             <li>
