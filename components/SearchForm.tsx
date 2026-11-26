@@ -29,6 +29,43 @@ const ADDRESS_INPUT_TYPE: { value: InputType; label: string } = {
   label: "Street address",
 };
 
+// Browser geolocation is accurate to a few metres, which is far more than a
+// map of the surrounding area needs. The point it produces goes straight into
+// the URL, which people paste to each other, so it is rounded first: three
+// decimal places is around 110m, close enough to centre the map on the right
+// neighbourhood without publishing where someone actually is.
+const LOCATION_PRECISION = 3;
+
+const GEOLOCATION_OPTIONS: PositionOptions = {
+  // A high accuracy fix is slower and can wake the GPS, which is wasted effort
+  // when the answer is rounded to ~110m anyway.
+  enableHighAccuracy: false,
+  timeout: 10_000,
+  // A fix from the last few minutes is fine — nobody has moved far enough to
+  // change the map — and it comes back instantly.
+  maximumAge: 300_000,
+};
+
+function roundTo(value: number, places: number): number {
+  const factor = 10 ** places;
+  return Math.round(value * factor) / factor;
+}
+
+// Every one of these ends by pointing at a search that does work, since the
+// user came here to find something and the map can't help with "no".
+function geolocationErrorMessage(err: GeolocationPositionError): string {
+  switch (err.code) {
+    case err.PERMISSION_DENIED:
+      return "Location access was blocked. Search by zip code instead, or allow location for this site and try again.";
+    case err.POSITION_UNAVAILABLE:
+      return "Your location isn't available right now. Try a zip code instead.";
+    case err.TIMEOUT:
+      return "Locating you took too long. Please try again, or search by zip code.";
+    default:
+      return "Couldn't get your location. Try a zip code instead.";
+  }
+}
+
 // Names the text input for screen readers, and doubles as its placeholder. A
 // placeholder alone is not a label: it disappears once the user types.
 const INPUT_LABELS: Record<TextInputType, string> = {
@@ -90,6 +127,7 @@ export default function SearchForm({
     initialInputValues(initialQuery),
   );
   const [error, setError] = useState<string | null>(null);
+  const [locating, setLocating] = useState(false);
 
   const inputId = useId();
   const errorId = useId();
@@ -124,6 +162,37 @@ export default function SearchForm({
     }
 
     setInputValues((prev) => ({ ...prev, [inputType]: value }));
+  }
+
+  function handleNearMe() {
+    setError(null);
+
+    // Geolocation also needs a secure context, so this covers plain http as
+    // well as a browser without the API at all.
+    if (!navigator.geolocation) {
+      setError("This browser can't share your location. Try a zip code instead.");
+      return;
+    }
+
+    setLocating(true);
+
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        // Cleared before the search, which navigates and remounts this form.
+        setLocating(false);
+
+        onSearch({
+          type: "point",
+          lat: roundTo(position.coords.latitude, LOCATION_PRECISION),
+          lng: roundTo(position.coords.longitude, LOCATION_PRECISION),
+        });
+      },
+      (err) => {
+        setLocating(false);
+        setError(geolocationErrorMessage(err));
+      },
+      GEOLOCATION_OPTIONS,
+    );
   }
 
   function handleTypeChange(type: InputType) {
@@ -186,7 +255,7 @@ export default function SearchForm({
         <legend className="text-sm font-medium text-gray-700 mb-2">
           Search by
         </legend>
-        <div className="flex flex-wrap gap-x-4 gap-y-1">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           {inputTypes.map(({ value, label }) => (
             <label
               key={value}
@@ -203,6 +272,32 @@ export default function SearchForm({
               {label}
             </label>
           ))}
+
+          {/* Not a fifth radio: the others choose what the text box means and
+              then wait for a value, while this one is the whole search. */}
+          <button
+            type="button"
+            onClick={handleNearMe}
+            disabled={locating}
+            className="flex items-center gap-1 py-2 text-sm font-medium text-blue-600 hover:text-blue-700 hover:underline disabled:text-gray-400 disabled:no-underline disabled:cursor-default cursor-pointer"
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={2}
+              className="w-4 h-4"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M12 21s7-5.6 7-11a7 7 0 10-14 0c0 5.4 7 11 7 11z"
+              />
+              <circle cx="12" cy="10" r="2.5" />
+            </svg>
+            {locating ? "Locating\u2026" : "Near me"}
+          </button>
         </div>
       </fieldset>
 
