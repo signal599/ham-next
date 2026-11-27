@@ -135,17 +135,38 @@ async function getZipcodeRow(zipcode: string): Promise<ZipcodeRow | null> {
   }
 }
 
+// The full endpoint URL, API version included, so the version can be changed
+// from the environment without a deploy — and so nothing here assumes the
+// /vN/geocode shape. haminfo-cli reads the same variable and must agree with
+// it, since both geocode against the one account.
+//
+// Read at call time rather than at module load, so a missing value fails with
+// a clear message instead of requesting "undefined". The throw lands in the
+// map-query route's catch, which logs it as an unexpected error — right for a
+// configuration fault, and distinct from the "for-user:" messages.
+function geocodioUrl(): string {
+  const url = process.env.GEOCODIO_URL;
+
+  if (!url) {
+    throw new Error("GEOCODIO_URL is not set");
+  }
+
+  return url;
+}
+
 async function geocodeWithGeocodio(
   zipcode: string,
   country: "US" | "CA",
 ): Promise<{ status: number; location: LatLng | null }> {
+  const url = geocodioUrl();
+
   const params = new URLSearchParams({
     postal_code: zipcode,
     country,
     api_key: process.env.GEOCODIO_API_KEY!,
   });
 
-  const response = await fetch(`https://api.geocod.io/v2/geocode?${params}`);
+  const response = await fetch(`${url}?${params}`);
 
   if (response.status !== 200) {
     return { status: response.status, location: null };
