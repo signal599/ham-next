@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { db } from "@/lib/db-pool";
 import { exportQueue } from "@/src/db/schema";
 import { verifySessionToken, COOKIE_NAME } from "@/lib/auth";
+import { isExportArea, isExportCountry } from "@/lib/export-countries";
 
 export async function POST(req: NextRequest) {
   const cookieStore = await cookies();
@@ -27,20 +28,37 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
   }
 
-  const { state, zip, delimiter, enclosure } = body as Record<string, unknown>;
+  const { country, state, zip, delimiter, enclosure } = body as Record<string, unknown>;
 
+  const countryVal = typeof country === "string" ? country.trim().toUpperCase() : "";
   const stateVal = typeof state === "string" ? state.trim().toUpperCase() : "";
-  const zipVal = typeof zip === "string" ? zip.trim() : "";
+  const zipVal = typeof zip === "string" ? zip.trim().toUpperCase() : "";
   const delimiterVal = typeof delimiter === "string" ? delimiter : ",";
   const enclosureVal = typeof enclosure === "string" ? enclosure : '"';
 
   const errors: string[] = [];
 
+  // Checked first and separately: it is what the zip below is validated
+  // against, and the export is meaningless without it.
+  if (!isExportCountry(countryVal)) {
+    return NextResponse.json(
+      { error: "Country must be US or CA." },
+      { status: 422 },
+    );
+  }
+
   if (stateVal && !/^([A-Z]{2}|\*\*)$/.test(stateVal)) {
     errors.push("State must be a two-letter abbreviation or **.");
   }
-  if (zipVal && !/^\d{5}$/.test(zipVal)) {
-    errors.push("Zip must be a 5-digit code.");
+  // A US zip is five digits; Canada is searched on the three-character FSA,
+  // which is what haminfo-cli prefix matches. Neither is valid for the other
+  // country — it would queue an export that silently returns nothing.
+  if (zipVal && !isExportArea(countryVal, zipVal)) {
+    errors.push(
+      countryVal === "CA"
+        ? "Enter a three character FSA, for example T2W."
+        : "Zip must be a 5-digit code.",
+    );
   }
   if (stateVal && zipVal) {
     errors.push("Specify either State or Zip, not both.");
@@ -61,6 +79,7 @@ export async function POST(req: NextRequest) {
 
   await db.insert(exportQueue).values({
     email,
+    countryCode: countryVal,
     state: stateVal || null,
     zip: zipVal || null,
     delimiter: delimiterVal,

@@ -1,8 +1,19 @@
 "use client";
 
 import { useState } from "react";
+import {
+  EXPORT_COUNTRIES,
+  ExportCountry,
+  exportAreaMaxLength,
+  isExportArea,
+} from "@/lib/export-countries";
 
 export default function ExportForm() {
+  // Starts empty rather than defaulting to US, so the country is a decision
+  // the requester makes. Every export is of one country, and with ** meaning
+  // the whole of it, a default would be an easy way to request the wrong
+  // country's entire dataset.
+  const [country, setCountry] = useState<ExportCountry | "">("");
   const [state, setState] = useState("");
   const [zip, setZip] = useState("");
   const [delimiter, setDelimiter] = useState(",");
@@ -13,14 +24,27 @@ export default function ExportForm() {
 
   const stateIsWhole = state.trim().toUpperCase() === "**";
 
+  // The zip field means different things in the two countries, so a value
+  // typed for one is cleared rather than carried over — a 5-digit zip left in
+  // the field would otherwise sit there over the 3-character limit.
+  function handleCountryChange(value: string) {
+    setCountry(value as ExportCountry | "");
+    setZip("");
+  }
+
   function validate(): string | null {
     const s = state.trim().toUpperCase();
     const z = zip.trim();
 
+    if (!country) return "Country is required.";
     if (s && z) return "Specify either State or Zip but not both.";
     if (!s && !z) return "Either State or Zip is required.";
-    if (s && !/^([A-Z]{2}|\*\*)$/.test(s)) return "State must be a two-letter abbreviation (e.g. NH) or ** for the whole country.";
-    if (z && !/^\d{5}$/.test(z)) return "Zip must be exactly 5 digits.";
+    if (s && !/^([A-Z]{2}|\*\*)$/.test(s)) return "State or province must be a two-letter abbreviation (e.g. NH or AB) or ** for the whole country.";
+    if (z && !isExportArea(country, z)) {
+      return country === "CA"
+        ? "Enter a three character FSA, for example T2W."
+        : "Zip must be exactly 5 digits.";
+    }
     if (!delimiter || delimiter.length !== 1) return "Delimiter must be a single character.";
     if (!enclosure || enclosure.length !== 1) return "Enclosure must be a single character.";
     return null;
@@ -42,8 +66,9 @@ export default function ExportForm() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          country,
           state: state.trim().toUpperCase() || null,
-          zip: zip.trim() || null,
+          zip: zip.trim().toUpperCase() || null,
           delimiter,
           enclosure,
         }),
@@ -81,7 +106,28 @@ export default function ExportForm() {
         <form onSubmit={handleSubmit} className="flex flex-col gap-5">
 
           <div className="flex flex-col gap-1">
-            <label htmlFor="state" className="text-sm font-medium">State</label>
+            <label htmlFor="country" className="text-sm font-medium">Country</label>
+            <select
+              id="country"
+              className="select select-bordered w-56"
+              value={country}
+              onChange={(e) => handleCountryChange(e.target.value)}
+              required
+            >
+              <option value="">Select a country</option>
+              {EXPORT_COUNTRIES.map(({ code, label }) => (
+                <option key={code} value={code}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            <p className="text-xs text-base-content/70">
+              Every export covers one country.
+            </p>
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <label htmlFor="state" className="text-sm font-medium">State / Province</label>
             <input
               id="state"
               type="text"
@@ -105,17 +151,19 @@ export default function ExportForm() {
           </p>
 
           <div className="flex flex-col gap-1">
-            <label htmlFor="zip" className="text-sm font-medium">Zip Code</label>
+            <label htmlFor="zip" className="text-sm font-medium">Zip / Postal Code</label>
             <input
               id="zip"
               type="text"
-              className="input input-bordered w-36"
+              className="input input-bordered w-36 uppercase"
               value={zip}
               onChange={(e) => setZip(e.target.value)}
-              maxLength={5}
-              inputMode="numeric"
+              maxLength={exportAreaMaxLength(country)}
+              inputMode={country === "CA" ? "text" : "numeric"}
             />
-            <p className="text-xs text-base-content/70">Five digit zip code.</p>
+            <p className="text-xs text-base-content/70">
+              Five digit zip or three character FSA code.
+            </p>
           </div>
 
           <div className="divider my-0" />
