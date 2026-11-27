@@ -57,7 +57,7 @@ export default async function MapSlugPage({ params }: Props) {
               it.
             </li>
           </ul>
-          <p>The selection determines the center of the map.</p>
+          <p>The selection determines the center of the map. For Canadian postal codes, we only search on the FSA which is first three characters.</p>
           <p>
             When the map appears, you can adjust the zoom level and drag the map
             around. If you’re looking at a sparsely populated area, you might
