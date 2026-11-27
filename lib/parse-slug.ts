@@ -1,5 +1,5 @@
 import { SearchQuery } from './map-types'
-import { formatGridSquare } from './utils'
+import { formatGridSquare, normalizePostalCode } from './utils'
 
 export function parseSlug(slug: string[] | undefined): SearchQuery | null {
   if (!slug || slug.length === 0) return null
@@ -29,9 +29,11 @@ export function parseSlug(slug: string[] | undefined): SearchQuery | null {
     return { type: 'gridsquare', value: formatGridSquare(second) }
   }
 
-  // /map/z/03086
+  // /map/z/03086, or /map/z/T2W%204X4 for a Canadian postal code. The segment
+  // still carries its encoding here, so the space has to be put back before
+  // normalizing — which also lets a hand-typed /map/z/t2w4x4 work.
   if (first === 'z' && second) {
-    return { type: 'zipcode', value: second }
+    return { type: 'zipcode', value: normalizePostalCode(decodeSegment(second)) }
   }
 
   // /map/KT1F  (convenience — single segment, no prefix)
@@ -42,11 +44,22 @@ export function parseSlug(slug: string[] | undefined): SearchQuery | null {
   return null
 }
 
+// A badly encoded segment (a stray % in a hand-edited URL) would otherwise
+// throw out of the page's render, so it is left as it came instead and falls
+// through to the usual "not a valid zip or postal code".
+function decodeSegment(segment: string): string {
+  try {
+    return decodeURIComponent(segment)
+  } catch {
+    return segment
+  }
+}
+
 export function queryToPath(query: SearchQuery): string {
   switch (query.type) {
     case 'callsign':  return `/map/${query.value.toUpperCase()}`
     case 'gridsquare': return `/map/g/${query.value.toLowerCase()}`
-    case 'zipcode':   return `/map/z/${query.value}`
+    case 'zipcode':   return `/map/z/${encodeURIComponent(query.value)}`
     case 'point':     return `/map/p/${query.lat}/${query.lng}`
   }
 }

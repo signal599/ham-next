@@ -36,14 +36,15 @@ export default async function MapSlugPage({ params }: Props) {
         </summary>
         <div className="collapse-content text-sm">
           <p className="mt-0">
-            Use this map to find amateur radio license holders in the USA.{" "}
+            Use this map to find amateur radio license holders in the USA and
+            Canada.{" "}
             <Link href="/about">Click here</Link> for more general info and history.
           </p>
           <ul>
             <li>
               {addressSearch
-                ? "Select the type of input (callsign, gridsquare, zip code or street address)."
-                : "Select the type of input (callsign, gridsquare or zip code)."}
+                ? "Select the type of input (callsign, gridsquare, zip / postal code or street address)."
+                : "Select the type of input (callsign, gridsquare or zip / postal code)."}
             </li>
             <li>Enter an appropriate search value.</li>
             <li>Press Enter or hit the Go button.</li>

@@ -62,6 +62,39 @@ describe("parseSlug", () => {
         value: "03086",
       });
     });
+
+    it("normalizes a Canadian postal code", () => {
+      // The segment arrives still encoded, which is what queryToPath wrote.
+      expect(parseSlug(["z", "T2W%204X4"])).toEqual({
+        type: "zipcode",
+        value: "T2W 4X4",
+      });
+      expect(parseSlug(["z", "T2W 4X4"])).toEqual({
+        type: "zipcode",
+        value: "T2W 4X4",
+      });
+    });
+
+    it("accepts an FSA on its own", () => {
+      expect(parseSlug(["z", "t2w"])).toEqual({
+        type: "zipcode",
+        value: "T2W",
+      });
+    });
+
+    it("does not throw on a broken encoding", () => {
+      expect(parseSlug(["z", "T2W%4X4"])).toEqual({
+        type: "zipcode",
+        value: "T2W%4X4",
+      });
+    });
+
+    it("accepts a postal code typed without the space or in lower case", () => {
+      expect(parseSlug(["z", "t2w4x4"])).toEqual({
+        type: "zipcode",
+        value: "T2W 4X4",
+      });
+    });
   });
 
   describe("single-segment convenience (/map/CALL)", () => {
@@ -83,6 +116,9 @@ describe("queryToPath", () => {
     expect(queryToPath({ type: "zipcode", value: "03086" })).toBe(
       "/map/z/03086",
     );
+    expect(queryToPath({ type: "zipcode", value: "T2W 4X4" })).toBe(
+      "/map/z/T2W%204X4",
+    );
     expect(queryToPath({ type: "point", lat: 42.5, lng: -71.3 })).toBe(
       "/map/p/42.5/-71.3",
     );
@@ -92,11 +128,16 @@ describe("queryToPath", () => {
     const cases = [
       { type: "callsign", value: "KT1F" },
       { type: "zipcode", value: "03086" },
+      { type: "zipcode", value: "T2W 4X4" },
+      { type: "zipcode", value: "T2W" },
       { type: "point", lat: 42.5, lng: -71.3 },
     ] as const;
 
     for (const q of cases) {
-      const segments = queryToPath(q).split("/").filter(Boolean).slice(1); // drop "map"
+      const segments = queryToPath(q)
+        .split("/")
+        .filter(Boolean)
+        .slice(1); // drop "map"
       expect(parseSlug(segments)).toEqual(q);
     }
   });

@@ -12,7 +12,10 @@ export default function StatusPageShell({
 }) {
   return (
     <PageLayout title="License Map Status">
-      <p>The table below shows the status of the geocoding.</p>
+      <p>
+        The tables below show the status of the geocoding, for the United States
+        and Canada separately.
+      </p>
       <ul>
         <li>
           <em>New:</em> The number of newly added or updated addresses which

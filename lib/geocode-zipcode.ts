@@ -3,8 +3,7 @@ import { db } from "@/lib/db-pool";
 import { zipcodes } from "@/src/db/schema";
 import { eq } from "drizzle-orm";
 import logger from "@/lib/logger";
-
-const ZIPCODE_RE = /^\d{5}$/;
+import { caFsa, isCaPostalCode, isUsZip } from "@/lib/utils";
 
 type ZipcodeRow = {
   lat: string | null;
@@ -13,12 +12,22 @@ type ZipcodeRow = {
 };
 
 export async function GeocodeZipcode(rawZipcode: string): Promise<LatLng> {
-  const zipcode = rawZipcode.trim();
+  const zipcode = rawZipcode.trim().toUpperCase();
 
-  if (!ZIPCODE_RE.test(zipcode)) {
-    throw new Error(`for-user: ${rawZipcode} is not a valid zipcode`);
+  if (isUsZip(zipcode)) {
+    return await geocodeUsZip(zipcode);
   }
 
+  if (isCaPostalCode(zipcode)) {
+    return await geocodeCaPostalCode(zipcode);
+  }
+
+  throw new Error(
+    `for-user: ${rawZipcode} is not a valid zip or postal code`,
+  );
+}
+
+async function geocodeUsZip(zipcode: string): Promise<LatLng> {
   const row = await getZipcodeRow(zipcode);
 
   // The zipcodes table is the authoritative list of valid US zipcodes. A zip
@@ -41,13 +50,60 @@ export async function GeocodeZipcode(rawZipcode: string): Promise<LatLng> {
 
   // response_code is null (never attempted) or a transient failure such as 403
   // (daily allowance exhausted) or a network/technical error — worth retrying.
-  const { status, location } = await geocodeWithGeocodio(zipcode);
+  const { status, location } = await geocodeWithGeocodio(zipcode, "US");
 
   await updateZipcode(zipcode, status, location);
 
   if (status !== 200 || !location) {
     throw new Error(
       `for-user: We are unable to geocode ${zipcode} at this time.`,
+    );
+  }
+
+  return location;
+}
+
+// Canada gets the same treatment as a zip, keyed on the FSA — the first three
+// characters of the postal code, which is the Canadian unit closest in size to
+// a zip. Only the FSA is ever sent to Geocodio or cached: there are around
+// 1,650 real ones, so the cache fills up and stays filled, where the full
+// postal code would put 18 million possible values in front of the Geocodio
+// allowance. An FSA is three characters, so it fits zipcodes.zipcode as it is,
+// and it can never collide with a zip, which is five digits.
+//
+// This is also why an FSA on its own is accepted as a search: the rest of the
+// postal code makes no difference to where the map ends up.
+async function geocodeCaPostalCode(postalCode: string): Promise<LatLng> {
+  const fsa = caFsa(postalCode);
+  const row = await getZipcodeRow(fsa);
+
+  // There is no authoritative list of FSAs behind this table the way there is
+  // for zips, so a row that isn't there means "not looked up yet" rather than
+  // "not a real place", and the lookup goes ahead. What keeps junk away from
+  // Geocodio here is the postal code shape checked in GeocodeZipcode.
+  if (row) {
+    if (row.responseCode === 200 && row.lat !== null && row.lng !== null) {
+      return { lat: parseFloat(row.lat), lng: parseFloat(row.lng) };
+    }
+
+    if (row.responseCode === 422) {
+      throw new Error(`for-user: ${fsa} is not a postal code area we recognize`);
+    }
+  }
+
+  const { status, location } = await geocodeWithGeocodio(fsa, "CA");
+
+  await upsertZipcode(fsa, status, location);
+
+  // 422 is Geocodio saying it processed the request and found nothing, which
+  // for a well-formed FSA means it isn't one that exists.
+  if (status === 422) {
+    throw new Error(`for-user: ${fsa} is not a postal code area we recognize`);
+  }
+
+  if (status !== 200 || !location) {
+    throw new Error(
+      `for-user: We are unable to geocode ${postalCode} at this time.`,
     );
   }
 
@@ -81,10 +137,11 @@ async function getZipcodeRow(zipcode: string): Promise<ZipcodeRow | null> {
 
 async function geocodeWithGeocodio(
   zipcode: string,
+  country: "US" | "CA",
 ): Promise<{ status: number; location: LatLng | null }> {
   const params = new URLSearchParams({
     postal_code: zipcode,
-    country: "US",
+    country,
     api_key: process.env.GEOCODIO_API_KEY!,
   });
 
@@ -140,6 +197,41 @@ async function updateZipcode(
     logger.error("zipcode table write failed", {
       event: "zipcode_table_write_error",
       zipcode,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
+
+// The Canadian equivalent of updateZipcode. It has to insert as well as
+// update, because nothing pre-populates this table with FSAs — the first
+// search for one is what puts it there. Same best-effort handling and same
+// restriction to the two definitive response codes as the US side.
+async function upsertZipcode(
+  fsa: string,
+  status: number,
+  location: LatLng | null,
+): Promise<void> {
+  if (status !== 200 && status !== 422) {
+    return;
+  }
+
+  const set = location
+    ? {
+        responseCode: status,
+        lat: location.lat.toString(),
+        lng: location.lng.toString(),
+      }
+    : { responseCode: status };
+
+  try {
+    await db
+      .insert(zipcodes)
+      .values({ zipcode: fsa, ...set })
+      .onDuplicateKeyUpdate({ set });
+  } catch (err) {
+    logger.error("zipcode table write failed", {
+      event: "zipcode_table_write_error",
+      zipcode: fsa,
       error: err instanceof Error ? err.message : String(err),
     });
   }

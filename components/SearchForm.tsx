@@ -3,7 +3,12 @@
 import { useId, useState } from "react";
 import { SearchQuery } from "@/lib/map-types";
 import AddressAutocomplete from "./AddressAutocomplete";
-import { formatGridSquare } from "@/lib/utils";
+import {
+  formatGridSquare,
+  isCaPostalCode,
+  isUsZip,
+  normalizePostalCode,
+} from "@/lib/utils";
 
 type TextInputType = "callsign" | "gridsquare" | "zipcode";
 type InputType = TextInputType | "address";
@@ -21,7 +26,7 @@ interface Props {
 const INPUT_TYPES: { value: InputType; label: string }[] = [
   { value: "callsign", label: "Callsign" },
   { value: "gridsquare", label: "Gridsquare" },
-  { value: "zipcode", label: "Zip code" },
+  { value: "zipcode", label: "Zip / Postal code" },
 ];
 
 const ADDRESS_INPUT_TYPE: { value: InputType; label: string } = {
@@ -56,13 +61,13 @@ function roundTo(value: number, places: number): number {
 function geolocationErrorMessage(err: GeolocationPositionError): string {
   switch (err.code) {
     case err.PERMISSION_DENIED:
-      return "Location access was blocked. Search by zip code instead, or allow location for this site and try again.";
+      return "Location access was blocked. Search by zip or postal code instead, or allow location for this site and try again.";
     case err.POSITION_UNAVAILABLE:
-      return "Your location isn't available right now. Try a zip code instead.";
+      return "Your location isn't available right now. Try a zip or postal code instead.";
     case err.TIMEOUT:
-      return "Locating you took too long. Please try again, or search by zip code.";
+      return "Locating you took too long. Please try again, or search by zip or postal code.";
     default:
-      return "Couldn't get your location. Try a zip code instead.";
+      return "Couldn't get your location. Try a zip or postal code instead.";
   }
 }
 
@@ -71,7 +76,7 @@ function geolocationErrorMessage(err: GeolocationPositionError): string {
 const INPUT_LABELS: Record<TextInputType, string> = {
   callsign: "Enter a callsign",
   gridsquare: "Enter a six character grid subsquare",
-  zipcode: "Enter a five digit zip code",
+  zipcode: "Enter a zip or postal code",
 };
 
 function initialInputType(
@@ -157,7 +162,21 @@ export default function SearchForm({
         break;
 
       case "zipcode":
-        value = value.substring(0, 5).replace(/\D/g, '');
+        value = value.toUpperCase().replace(/[^0-9A-Z]/g, "");
+
+        // A zip starts with a digit and a Canadian postal code with a letter,
+        // so the first character typed decides which is being entered. The
+        // postal code's space is put in as it goes, since that is the correct
+        // form and the one the search is submitted with.
+        if (/^\d/.test(value)) {
+          value = value.substring(0, 5);
+        } else {
+          value = value.substring(0, 6);
+
+          if (value.length > 3) {
+            value = `${value.substring(0, 3)} ${value.substring(3)}`;
+          }
+        }
         break;
     }
 
@@ -170,7 +189,9 @@ export default function SearchForm({
     // Geolocation also needs a secure context, so this covers plain http as
     // well as a browser without the API at all.
     if (!navigator.geolocation) {
-      setError("This browser can't share your location. Try a zip code instead.");
+      setError(
+        "This browser can't share your location. Try a zip or postal code instead.",
+      );
       return;
     }
 
@@ -236,11 +257,13 @@ export default function SearchForm({
     }
 
     if (inputType === "zipcode") {
-      if (!/^\d{5}$/.test(value)) {
-        setError("Enter a valid 5-digit zip code.");
+      if (!isUsZip(value) && !isCaPostalCode(value)) {
+        setError("Enter a valid 5-digit zip code or Canadian postal code.");
         return;
       }
-      onSearch({ type: "zipcode", value });
+      // Submitted in its canonical form, so the URL and anything downstream
+      // carry the postal code with its space.
+      onSearch({ type: "zipcode", value: normalizePostalCode(value) });
       return;
     }
   }
@@ -316,8 +339,12 @@ export default function SearchForm({
             aria-invalid={error ? true : undefined}
             aria-describedby={error ? errorId : undefined}
             className="flex-1 min-w-0 border border-gray-300 rounded px-3 py-2.5 sm:py-2 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-            inputMode={inputType === "zipcode" ? "numeric" : "text"}
-            autoCapitalize={inputType === "callsign" ? "characters" : "off"}
+            inputMode="text"
+            autoCapitalize={
+              inputType === "callsign" || inputType === "zipcode"
+                ? "characters"
+                : "off"
+            }
             autoComplete="off"
             autoCorrect="off"
             spellCheck={false}

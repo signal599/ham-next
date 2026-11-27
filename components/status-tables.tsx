@@ -1,6 +1,12 @@
-import { getGeocodeHistory, getStatusData } from "@/lib/status-report";
+import {
+  getGeocodeHistory,
+  getStatusData,
+  StatusCountry,
+} from "@/lib/status-report";
 
-const STATUS_HEADERS = ["State", "New", "Successful", "Not Found", "PO Box"];
+const STATUS_COLUMNS = ["New", "Successful", "Not Found", "PO Box"];
+const US_HEADERS = ["State", ...STATUS_COLUMNS];
+const CA_HEADERS = ["Province", ...STATUS_COLUMNS];
 const HISTORY_HEADERS = ["Month", "Count"];
 
 // Both the real tables and their skeletons render through this, so the ghost
@@ -77,13 +83,28 @@ function TableSkeleton({
   );
 }
 
+// The headings sit outside the tables and are rendered by both the skeleton
+// and the real thing, so the page does not reflow when the query lands.
+function CountryHeading({ children }: { children: React.ReactNode }) {
+  return <h2 className="mt-6 first:mt-0">{children}</h2>;
+}
+
 export function StatusTableSkeleton() {
   return (
-    <TableSkeleton
-      caption="Geocoding status by state"
-      headers={STATUS_HEADERS}
-      rows={16}
-    />
+    <>
+      <CountryHeading>United States</CountryHeading>
+      <TableSkeleton
+        caption="Geocoding status by state"
+        headers={US_HEADERS}
+        rows={16}
+      />
+      <CountryHeading>Canada</CountryHeading>
+      <TableSkeleton
+        caption="Geocoding status by province"
+        headers={CA_HEADERS}
+        rows={8}
+      />
+    </>
   );
 }
 
@@ -97,13 +118,19 @@ export function GeocodeHistoryTableSkeleton() {
   );
 }
 
-export async function StatusTable() {
-  const { result, totals } = await getStatusData();
-
+function CountryStatusTable({
+  caption,
+  headers,
+  country,
+}: {
+  caption: string;
+  headers: string[];
+  country: StatusCountry;
+}) {
   return (
-    <TableFrame caption="Geocoding status by state" headers={STATUS_HEADERS}>
+    <TableFrame caption={caption} headers={headers}>
       <tbody>
-        {result.map((row) => (
+        {country.result.map((row) => (
           <tr key={row[4]}>
             <th scope="row" className="font-normal">
               {row[4]}
@@ -118,13 +145,34 @@ export async function StatusTable() {
       <tfoot>
         <tr>
           <th scope="row">Totals</th>
-          <td>{totals[0]}</td>
-          <td>{totals[1]}</td>
-          <td>{totals[2]}</td>
-          <td>{totals[3]}</td>
+          <td>{country.totals[0]}</td>
+          <td>{country.totals[1]}</td>
+          <td>{country.totals[2]}</td>
+          <td>{country.totals[3]}</td>
         </tr>
       </tfoot>
     </TableFrame>
+  );
+}
+
+export async function StatusTable() {
+  const { us, ca } = await getStatusData();
+
+  return (
+    <>
+      <CountryHeading>United States</CountryHeading>
+      <CountryStatusTable
+        caption="Geocoding status by state"
+        headers={US_HEADERS}
+        country={us}
+      />
+      <CountryHeading>Canada</CountryHeading>
+      <CountryStatusTable
+        caption="Geocoding status by province"
+        headers={CA_HEADERS}
+        country={ca}
+      />
+    </>
   );
 }
 

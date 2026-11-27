@@ -9,16 +9,26 @@ import {
   GEOCODE_STATUS_SUCCESS,
 } from "@/lib/geocode-status";
 
+// Canadian rows are reported separately from US ones. ham_address carries the
+// country on every row; anything that isn't Canada is treated as US, so a row
+// that predates the column being populated still lands in the US table rather
+// than vanishing.
+const COUNTRY_CA = "CA";
+
 // Report columns, in display order.
 const COLUMN_NEW = 0;
 const COLUMN_SUCCESS = 1;
 const COLUMN_NOT_FOUND = 2;
 const COLUMN_NO_GEOCODE = 3;
 
-export const getStatusData = unstable_cache(fetchStatusData, ["status-report"], {
-  tags: ["status"],
-  revalidate: 3600,
-});
+export const getStatusData = unstable_cache(
+  fetchStatusData,
+  ["status-report-by-country"],
+  {
+    tags: ["status"],
+    revalidate: 3600,
+  },
+);
 
 export const getGeocodeHistory = unstable_cache(
   fetchGeocodeHistory,
@@ -29,9 +39,23 @@ export const getGeocodeHistory = unstable_cache(
   },
 );
 
-async function fetchStatusData() {
+// One row per administrative area, split into the two countries. Each half is
+// the same shape the single table used to be: rows of
+// [new, successful, notFound, noGeocode, area] plus a totals row.
+export type StatusCountry = {
+  result: (string | number)[][];
+  totals: number[];
+};
+
+export type StatusData = {
+  us: StatusCountry;
+  ca: StatusCountry;
+};
+
+async function fetchStatusData(): Promise<StatusData> {
   const rows = await db
     .select({
+      country: hamAddress.addressCountryCode,
       state: hamAddress.addressAdministrativeArea,
       status: hamAddress.geocodeStatus,
       noGeocode: hamAddress.noGeocode,
@@ -51,13 +75,16 @@ async function fetchStatusData() {
       ),
     )
     .groupBy(
+      hamAddress.addressCountryCode,
       hamAddress.addressAdministrativeArea,
       hamAddress.geocodeStatus,
       hamAddress.noGeocode,
     );
 
-    const totals = [0, 0, 0, 0];
-    const counts = new Map();
+    const accumulators = {
+      us: { totals: [0, 0, 0, 0], counts: new Map() },
+      ca: { totals: [0, 0, 0, 0], counts: new Map() },
+    };
 
     rows.forEach(row => {
       const column = getColumn(row.status, row.noGeocode);
@@ -66,6 +93,9 @@ async function fetchStatusData() {
       if (column === null) {
         return;
       }
+
+      const { totals, counts } =
+        row.country === COUNTRY_CA ? accumulators.ca : accumulators.us;
 
       if (!counts.has(row.state)) {
         counts.set(row.state, [0, 0, 0, 0, row.state]);
@@ -78,17 +108,30 @@ async function fetchStatusData() {
       totals[column] += row.count;
     });
 
-    const result = counts.values().toArray().sort((a, b) => {
-      if (a[4] < b[4]) {
-        return -1;
-      }
-      else if (a[4] > b[4]) {
-        return 1;
-      }
-      return 0;
-    });
+    return {
+      us: toStatusCountry(accumulators.us),
+      ca: toStatusCountry(accumulators.ca),
+    };
+}
 
-    return { result, totals };
+function toStatusCountry({
+  counts,
+  totals,
+}: {
+  counts: Map<string, (string | number)[]>;
+  totals: number[];
+}): StatusCountry {
+  const result = counts.values().toArray().sort((a, b) => {
+    if (a[4] < b[4]) {
+      return -1;
+    }
+    else if (a[4] > b[4]) {
+      return 1;
+    }
+    return 0;
+  });
+
+  return { result, totals };
 }
 
 export type GeocodeHistoryRow = {
