@@ -3,11 +3,14 @@ import { sql } from "drizzle-orm"
 
 export const fccLicenseAm = mysqlTable("fcc_license_am", {
 	recordType: char("record_type", { length: 2 }).notNull(),
-	uniqueSystemIdentifier: decimal("unique_system_identifier", { precision: 9, scale: 0 }).notNull(),
+	// A string rather than a number because the Canadian import keys these staging tables
+	// by callsign. Holds a 9-digit FCC identifier or a callsign of up to 6 characters.
+	uniqueSystemIdentifier: varchar("unique_system_identifier", { length: 10 }).notNull(),
 	ulsFileNum: char("uls_file_num", { length: 14 }),
 	ebfNumber: varchar("ebf_number", { length: 30 }),
 	callsign: char({ length: 10 }),
-	operatorClass: char("operator_class", { length: 1 }),
+	// Two characters: the Canadian classes are "a", "b" and "bh".
+	operatorClass: char("operator_class", { length: 2 }),
 	groupCode: char("group_code", { length: 1 }),
 	regionCode: tinyint("region_code"),
 	trusteeCallsign: char("trustee_callsign", { length: 10 }),
@@ -28,22 +31,27 @@ export const fccLicenseAm = mysqlTable("fcc_license_am", {
 
 export const fccLicenseEn = mysqlTable("fcc_license_en", {
 	recordType: char("record_type", { length: 2 }).notNull(),
-	uniqueSystemIdentifier: decimal("unique_system_identifier", { precision: 9, scale: 0 }).notNull(),
+	// A string rather than a number because the Canadian import keys these staging tables
+	// by callsign. Holds a 9-digit FCC identifier or a callsign of up to 6 characters.
+	uniqueSystemIdentifier: varchar("unique_system_identifier", { length: 10 }).notNull(),
 	ulsFileNumber: char("uls_file_number", { length: 14 }),
 	ebfNumber: varchar("ebf_number", { length: 30 }),
 	callSign: char("call_sign", { length: 10 }),
 	entityType: char("entity_type", { length: 2 }),
 	licenseeId: char("licensee_id", { length: 9 }),
 	entityName: varchar("entity_name", { length: 200 }),
-	firstName: varchar("first_name", { length: 20 }),
+	// Widened from 20 for the Canadian file, whose given-name and surname fields reach
+	// 33 and 30 characters.
+	firstName: varchar("first_name", { length: 50 }),
 	mi: char({ length: 1 }),
-	lastName: varchar("last_name", { length: 20 }),
+	lastName: varchar("last_name", { length: 50 }),
 	suffix: char({ length: 3 }),
 	phone: char({ length: 10 }),
 	fax: char({ length: 10 }),
 	email: varchar({ length: 50 }),
 	streetAddress: varchar("street_address", { length: 82 }),
-	city: varchar({ length: 20 }),
+	// Widened from 20: Canadian city names reach 35 characters.
+	city: varchar({ length: 40 }),
 	state: char({ length: 2 }),
 	zipCode: char("zip_code", { length: 10 }),
 	poBox: varchar("po_box", { length: 20 }),
@@ -56,6 +64,8 @@ export const fccLicenseEn = mysqlTable("fcc_license_en", {
 	statusDate: char("status_date", { length: 10 }),
 	rowHash: varchar("row_hash", { length: 40 }),
 	addressHash: varchar("address_hash", { length: 40 }),
+	// 'US' or 'CA'. Defaulted so the FCC importer, which does not set it, stays correct.
+	countryCode: char("country_code", { length: 2 }).default('US').notNull(),
 },
 (table) => [
 	index("address_hash").on(table.addressHash),
@@ -64,7 +74,9 @@ export const fccLicenseEn = mysqlTable("fcc_license_en", {
 
 export const fccLicenseHd = mysqlTable("fcc_license_hd", {
 	recordType: char("record_type", { length: 2 }).notNull(),
-	uniqueSystemIdentifier: decimal("unique_system_identifier", { precision: 9, scale: 0 }).notNull(),
+	// A string rather than a number because the Canadian import keys these staging tables
+	// by callsign. Holds a 9-digit FCC identifier or a callsign of up to 6 characters.
+	uniqueSystemIdentifier: varchar("unique_system_identifier", { length: 10 }).notNull(),
 	ulsFileNumber: char("uls_file_number", { length: 14 }),
 	ebfNumber: varchar("ebf_number", { length: 30 }),
 	callSign: char("call_sign", { length: 10 }),
@@ -168,10 +180,16 @@ export const hamStation = mysqlTable("ham_station", {
 	lastName: varchar("last_name", { length: 255 }),
 	suffix: varchar({ length: 3 }),
 	organization: varchar({ length: 255 }),
-	operatorClass: varchar("operator_class", { length: 1 }),
+	// Two characters: updateLicenses copies fcc_license_am.operator_class straight in, and
+	// the Canadian "bh" would otherwise be truncated to "b".
+	operatorClass: varchar("operator_class", { length: 2 }),
 	previousCallsign: varchar("previous_callsign", { length: 20 }),
 	totalHash: varchar("total_hash", { length: 40 }),
 	addressHash: varchar("address_hash", { length: 40 }).notNull(),
+	// 'US' or 'CA'. Scopes deleteInactiveStations, which would otherwise delete every US
+	// station after a Canadian import. Defaulted so inserts made before the import code
+	// sets it explicitly stay correct.
+	countryCode: char("country_code", { length: 2 }).default('US').notNull(),
 	created: int(),
 	changed: int(),
 },
@@ -206,7 +224,14 @@ export const magicLinkTokens = mysqlTable("magic_link_tokens", {
 export const exportQueue = mysqlTable("export_queue", {
 	id: int({ unsigned: true }).autoincrement().notNull(),
 	email: varchar({ length: 254 }).notNull(),
+	// 'US' or 'CA', chosen on the export form. Scopes the export: without it a request for
+	// every state returns both countries. Defaulted so any row written before the form
+	// carries the field — and any row that predates the column — stays a US export.
+	countryCode: char("country_code", { length: 2 }).default('US').notNull(),
 	state: varchar({ length: 2 }),
+	// Five is enough for both countries and needs no change for Canada: a US ZIP is five
+	// digits, and the form submits a Canadian postal code as its FSA — the first three
+	// characters, 'B3M' — never the full 'B3M 4C9'.
 	zip: varchar({ length: 5 }),
 	delimiter: varchar({ length: 1 }).notNull(),
 	enclosure: varchar({ length: 1 }).notNull(),
