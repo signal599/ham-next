@@ -271,8 +271,14 @@ export default function SearchForm({
   return (
     <form
       onSubmit={handleSubmit}
-      className="flex flex-col gap-4 bg-white w-full max-w-md"
+      className="relative flex flex-col gap-4 bg-white w-full max-w-md"
     >
+      {/* Positioned so it shares a line with the legend, which can't be laid
+          out alongside a sibling. */}
+      <p className="absolute top-0 right-0 text-sm text-gray-500">
+        USA and Canada
+      </p>
+
       {/* Input type selector */}
       <fieldset>
         <legend className="text-sm font-medium text-gray-700 mb-2">
